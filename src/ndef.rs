@@ -227,7 +227,7 @@ pub fn find_message(user: &[u8]) -> Option<&[u8]> {
 }
 
 impl Record {
-    /// "text[en]: hello", "uri: https://example.com", or "tnf=.. type=.. payload=..".
+    /// `text[en]: hello`, `uri: https://example.com`, or `tnf=.. type=.. payload=..`.
     pub fn describe(&self, out: &mut impl Write) {
         let p = &self.payload;
         if self.tnf == 1 && self.typ.as_slice() == b"T" && !p.is_empty() {

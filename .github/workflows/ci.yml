@@ -1,0 +1,94 @@
+name: Continuous Integration
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**/README.md"
+  pull_request:
+  workflow_dispatch:
+  # Lets release.yml run this exact matrix against the tagged commit and gate
+  # publishing on it passing.
+  workflow_call:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-checks:
+    name: Rust Checks
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        action:
+          - command: check
+            args: --all-targets
+          - command: test
+            args: --all --locked
+          - command: fmt
+            args: --all -- --check
+          - command: clippy
+            args: --all-targets --all-features -- -D warnings
+          - command: doc
+            args: --no-deps --all-features
+            # Broken intra-doc links are warnings by default, so the doc job
+            # would pass while shipping dead links to docs.rs.
+            rustdocflags: "-D warnings"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+      - name: Run command
+        run: cargo ${{ matrix.action.command }} ${{ matrix.action.args }}
+        env:
+          RUSTDOCFLAGS: ${{ matrix.action.rustdocflags }}
+
+  msrv:
+    name: Minimum Supported Rust Version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          # Must match `rust-version` in Cargo.toml.
+          toolchain: "1.88"
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+      - name: Drop lockfile
+        # Resolving fresh here mirrors what a consumer on the MSRV would get.
+        run: rm -f Cargo.lock
+      - name: Check library
+        run: cargo check --all-features
+
+  build-targets:
+    name: Build for Targets
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - thumbv6m-none-eabi             # RP2040 (Cortex-M0+)
+          - thumbv8m.main-none-eabihf      # RP2350 (Cortex-M33)
+          - riscv32imac-unknown-none-elf    # RP2350 Hazard3 / ESP32-C3/C6
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+      - name: Build library
+        run: cargo check --target ${{ matrix.target }}
