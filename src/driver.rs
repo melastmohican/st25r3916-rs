@@ -352,7 +352,8 @@ impl<I: Interface, D: DelayNs> St25r3916<I, D> {
         self.nrt = None;
         self.command(CMD_STOP)?;
         self.write_reg(REG_OP_CTRL, OP_CTRL_OSC)?; // oscillator stays on, transmitter off
-        self.delay.delay_ms(5);
+        // long enough for the card to lose power and fall back to IDLE before the next session
+        self.delay.delay_ms(100);
         Ok(())
     }
 
@@ -494,17 +495,26 @@ impl<I: Interface, D: DelayNs> St25r3916<I, D> {
         if tx.is_empty() || tx.len() > 64 {
             return Err(Error::Param);
         }
-        self.prepare(opts, !opts.rx_crc)?;
         let bits = (tx.len() as u32) << 3;
-        self.write_reg(REG_NUM_TX1, (bits >> 8) as u8)?;
-        self.write_reg(REG_NUM_TX2, bits as u8)?;
-        self.iface.write_fifo(tx)?;
-        self.command(if opts.tx_crc {
-            CMD_TX_WITH_CRC
-        } else {
-            CMD_TX_WITHOUT_CRC
-        })?;
-        let mut n = self.collect(opts, rx)?;
+        // A frame the chip never started (command lost) is sent again; nothing went on the air
+        let mut res = Err(Error::Timeout);
+        for _ in 0..3 {
+            self.stalled = false;
+            self.prepare(opts, !opts.rx_crc)?;
+            self.write_reg(REG_NUM_TX1, (bits >> 8) as u8)?;
+            self.write_reg(REG_NUM_TX2, bits as u8)?;
+            self.iface.write_fifo(tx)?;
+            self.command(if opts.tx_crc {
+                CMD_TX_WITH_CRC
+            } else {
+                CMD_TX_WITHOUT_CRC
+            })?;
+            res = self.collect(opts, rx);
+            if !self.stalled {
+                break;
+            }
+        }
+        let mut n = res?;
         if opts.rx_crc && n >= 3 {
             // The chip leaves the (already checked) CRC_A in the FIFO.
             let crc = crate::nfca::crc_a(&rx[..n - 2]);

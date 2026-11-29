@@ -81,7 +81,15 @@ impl<I: Interface, D: DelayNs> St25r3916<I, D> {
     pub fn t2_read(&mut self, page: u8) -> Result<[u8; 16], Error<I::Error>> {
         // the chip leaves the CRC_A in the FIFO: room for it before it is stripped
         let mut buf = [0u8; 18];
-        let n = self.transceive(&[T2_READ, page], &mut buf, TxRx::STANDARD)?;
+        // READ changes nothing on the tag, so a missed or garbled reply is simply asked again
+        let mut res = Err(Error::Timeout);
+        for _ in 0..3 {
+            res = self.transceive(&[T2_READ, page], &mut buf, TxRx::STANDARD);
+            if !matches!(res, Err(Error::Timeout | Error::Frame)) {
+                break;
+            }
+        }
+        let n = res?;
         if n != 16 {
             return Err(Error::BadResponse);
         }
