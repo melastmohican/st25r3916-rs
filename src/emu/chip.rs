@@ -43,6 +43,10 @@ impl<I: Interface, C: Clock> Chip for EmuChip<'_, I, C> {
     fn command(&mut self, cmd: u8) {
         let r = self.iface.command(cmd, &[]);
         self.note(r);
+        // The chip needs a moment to take a command in: a register access right after it can
+        // read back garbage or be lost (the reader core waits the same 300 us)
+        let t0 = self.clock.now_us();
+        while self.clock.now_us().wrapping_sub(t0) < 300 {}
     }
     fn read_reg(&mut self, reg: u8) -> u8 {
         let r = self.iface.read_reg(reg);

@@ -77,6 +77,13 @@ impl Type4NdefApp {
         &self.ndef
     }
 
+    /// Stores `msg` as the NDEF message (NLEN + message). Panics if it does not fit.
+    pub fn set_message(&mut self, msg: &[u8]) {
+        self.ndef[0] = (msg.len() >> 8) as u8;
+        self.ndef[1] = msg.len() as u8;
+        self.ndef[2..2 + msg.len()].copy_from_slice(msg);
+    }
+
     pub fn update_count(&self) -> usize {
         self.updates
     }
