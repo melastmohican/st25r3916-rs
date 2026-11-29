@@ -20,7 +20,8 @@
 //! # fn demo<I: I2c, D: DelayNs>(i2c: I, delay: D) {
 //! let mut nfc = St25r3916::new(I2cInterface::new(i2c, DEFAULT_I2C_ADDRESS), delay);
 //! nfc.init().unwrap();
-//! let card = nfc.select_card().unwrap();
+//! // One session per poll: field on, work, field off
+//! let card = nfc.session(|n| n.select_card()).unwrap();
 //! let _uid = card.uid();
 //! # }
 //! ```

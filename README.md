@@ -30,19 +30,21 @@ chip directly.
 use st25r3916::{DEFAULT_I2C_ADDRESS, I2cInterface, St25r3916};
 
 let mut nfc = St25r3916::new(I2cInterface::new(i2c, DEFAULT_I2C_ADDRESS), delay);
-nfc.init()?; // identify, reset, oscillator, NFC-A reader mode, field on
+nfc.init()?; // identify, reset, oscillator, supply measurement, regulators; field stays off
 
-let card = nfc.select_card()?;
-// UID [04, 64, 31, 66, d3, 2a, 81], ATQA 0x0044, SAK 0x00
-let uid = card.uid();
-
-let pages = nfc.t2_read(4)?; // 4 pages (16 bytes) from page 4
-nfc.t2_write_checked(4, [0x03, 0x12, 0xD1, 0x01], false, true)?; // guarded, read back
+// One session per poll: field on, work, field off
+let card = nfc.session(|n| {
+    let card = n.select_card()?;
+    // UID [04, 64, 31, 66, d3, 2a, 81], ATQA 0x0044, SAK 0x00
+    let _pages = n.t2_read(4)?; // 4 pages (16 bytes) from page 4
+    Ok(card)
+})?;
 ```
 
-Each field-on session is the unit of work: select, do the work, and use
-`field_reset` or `field_off` between cards, because a card left in the ACTIVE state ignores
-WUPA until the field is cycled.
+Each field-on session is the unit of work: select, do the work, and let the session end.
+Switching the field off power-cycles the card, which is what makes a card that was removed and
+put back (or left selected) answer WUPA again. Writes use `t2_write_checked(page, data, force,
+verify)`, which guards the lock and OTP pages.
 
 ### Tag emulation
 

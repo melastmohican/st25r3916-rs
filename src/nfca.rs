@@ -54,7 +54,7 @@ fn bcc(d: &[u8]) -> u8 {
 impl<I: Interface, D: DelayNs> St25r3916<I, D> {
     fn anticollision(&mut self, sel: u8) -> Result<[u8; 5], Error<I::Error>> {
         let mut resp = [0u8; 8];
-        let n = self.transceive(&[sel, 0x20], &mut resp, TxRx::RAW)?;
+        let n = self.transceive(&[sel, 0x20], &mut resp, TxRx::ANTICOLL)?;
         if n != 5 || bcc(&resp[..4]) != resp[4] {
             return Err(Error::BadResponse);
         }
@@ -73,19 +73,24 @@ impl<I: Interface, D: DelayNs> St25r3916<I, D> {
         Ok(resp[0])
     }
 
-    /// WUPA, then anticollision and select for each cascade level.
+    /// WUPA, then anticollision and select for each cascade level. The field has to be on (see
+    /// [`session`](Self::session)).
     ///
-    /// A card left in the ACTIVE state by an earlier select ignores WUPA until its field is
-    /// power-cycled, so on a timeout the field is reset once and WUPA is retried.
+    /// WUPA wakes cards in the IDLE and HALT states. Polling with no card present returns
+    /// [`Error::Timeout`]. Run each poll in its own session: switching the field off afterwards
+    /// power-cycles the card, so one that was left selected (ACTIVE) answers the next poll.
     pub fn select_card(&mut self) -> Result<Card, Error<I::Error>> {
         let mut atqa = [0u8; 4];
-        let n = match self.send_short(CMD_TX_WUPA, &mut atqa, 5) {
-            Err(Error::Timeout) => {
-                self.field_reset(20)?;
-                self.send_short(CMD_TX_WUPA, &mut atqa, 5)?
+        // The first frame after the field comes on is often missed: try WUPA up to 4 times, as
+        // the embassy `rnfc` poller does
+        let mut res = Err(Error::Timeout);
+        for _ in 0..4 {
+            res = self.send_short(CMD_TX_WUPA, &mut atqa, 5);
+            if res.is_ok() {
+                break;
             }
-            other => other?,
-        };
+        }
+        let n = res?;
         if n != 2 {
             return Err(Error::BadResponse);
         }
@@ -111,6 +116,16 @@ impl<I: Interface, D: DelayNs> St25r3916<I, D> {
             return Ok(card);
         }
         Err(Error::BadResponse) // UID longer than 10 bytes
+    }
+
+    /// Sends HLTA, putting the selected card into the HALT state. The card does not answer, so
+    /// a timeout is the normal outcome. A later [`select_card`](Self::select_card) wakes it again.
+    pub fn halt_card(&mut self) -> Result<(), Error<I::Error>> {
+        let mut rx = [0u8; 4];
+        match self.transceive(&[0x50, 0x00], &mut rx, TxRx::STANDARD) {
+            Ok(_) | Err(Error::Timeout) => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 }
 

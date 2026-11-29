@@ -30,7 +30,7 @@ impl<I: Interface, D: DelayNs> St25r3916<I, D> {
         sak: u8,
     ) -> Result<bool, Error<I::Error>> {
         // The chip must be in reader mode with its oscillator on; the listener takes over.
-        self.configure_nfca()?;
+        self.field_on()?;
         let mut chip = EmuChip::new(self.interface(), clock);
         Ok(listener.start(&mut chip, target, uid, atqa, sak))
     }
@@ -53,7 +53,6 @@ impl<I: Interface, D: DelayNs> St25r3916<I, D> {
             let mut chip = EmuChip::new(self.interface(), clock);
             chip.command(CMD_STOP);
         }
-        self.configure_nfca()?;
         self.field_off()
     }
 }
